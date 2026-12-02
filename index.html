@@ -124,7 +124,7 @@
       });
     }
 
-    const uploadBase = release.upload_url.replace(/\\{\\?name,label\\}$/, "");
+    const uploadBase = release.upload_url.replace(/\{\?name,label\}$/, "");
     const uploadUrl = uploadBase + "?name=" + encodeURIComponent(filename);
     const response = await fetch(uploadUrl, {
       method: "POST",
