@@ -41,7 +41,7 @@
 
 <div class="panel">
   <h2>2. Choose a file</h2>
-  <label for="cvfile">Select a PDF, HTML CV, or video (MP4, WebM, MOV, M4V; maximum 50 MB)</label>
+  <label for="cvfile">Select a PDF, HTML CV, or video (MP4, WebM, MOV, M4V; maximum 200 MB)</label>
   <input id="cvfile" type="file" accept=".pdf,.html,.htm,.mp4,.webm,.mov,.m4v,application/pdf,text/html,video/mp4,video/webm,video/quicktime" />
   <button id="upload">Upload file and generate link</button>
   <p id="status" role="status" aria-live="polite"></p>
@@ -100,7 +100,7 @@
     if (!(isCv || isVideo)) {
       return message("Unsupported file type. Choose PDF, HTML, MP4, WebM, MOV, or M4V.", "error");
     }
-    if (file.size > 50 * 1024 * 1024) return message("This file is larger than 50 MB. Please use a smaller file.", "error");
+    if (file.size > 200 * 1024 * 1024) return message("This file is larger than 200 MB. Please use a smaller file.", "error");
     if (file.size === 0) return message("The selected file is empty.", "error");
     if (isVideo && !file.type.startsWith("video/")) return message("Please select a valid video file.", "error");
 
