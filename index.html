@@ -86,6 +86,63 @@
     return btoa(binary);
   }
 
+  async function githubRequest(url, options) {
+    const response = await fetch(url, {
+      ...options,
+      headers: {
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + tokenInput.value.trim(),
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...(options && options.headers ? options.headers : {})
+      }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data && data.message ? data.message : ("GitHub API error: HTTP " + response.status));
+    }
+    return data;
+  }
+
+  async function uploadVideoToRelease(file, filename) {
+    const releaseTag = "cv-video-uploads";
+    let release;
+    const releaseUrl = "https://api.github.com/repos/" + owner + "/" + repo + "/releases/tags/" + releaseTag;
+    try {
+      release = await githubRequest(releaseUrl, { method: "GET" });
+    } catch (error) {
+      if (!String(error.message).includes("Not Found")) throw error;
+      release = await githubRequest("https://api.github.com/repos/" + owner + "/" + repo + "/releases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tag_name: releaseTag,
+          name: "CV and Video Uploads",
+          body: "Uploaded CV videos.",
+          draft: false,
+          prerelease: false
+        })
+      });
+    }
+
+    const uploadBase = release.upload_url.replace(/\\{\\?name,label\\}$/, "");
+    const uploadUrl = uploadBase + "?name=" + encodeURIComponent(filename);
+    const response = await fetch(uploadUrl, {
+      method: "POST",
+      headers: {
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + tokenInput.value.trim(),
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": file.type || "application/octet-stream"
+      },
+      body: file
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data && data.message ? data.message : ("GitHub release upload failed: HTTP " + response.status));
+    }
+    return data.browser_download_url;
+  }
+
   uploadButton.addEventListener("click", async () => {
     const token = tokenInput.value.trim();
     const file = fileInput.files && fileInput.files[0];
@@ -105,45 +162,63 @@
     if (isVideo && !file.type.startsWith("video/")) return message("Please select a valid video file.", "error");
 
     uploadButton.disabled = true;
-    message("Uploading to GitHub… larger videos may take longer. Please keep this tab open.", "muted");
+    message(isVideo ? "Preparing GitHub Release upload… please keep this tab open." : "Uploading to GitHub… please keep this tab open.", "muted");
     try {
       const timestamp = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
       const filename = timestamp + "-" + safeName(file.name);
-      const path = "cvs/" + filename;
-      const bytes = await file.arrayBuffer();
-      const base64 = arrayBufferToBase64(bytes);
-      const response = await fetch("https://api.github.com/repos/" + owner + "/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/"), {
-        method: "PUT",
-        headers: {
-          "Accept": "application/vnd.github+json",
-          "Authorization": "Bearer " + token,
-          "X-GitHub-Api-Version": "2022-11-28",
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          message: "Publish CV " + filename,
-          content: base64,
-          branch
-        })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const detail = data && data.message ? data.message : ("HTTP " + response.status);
-        throw new Error(detail + (response.status === 404 ? ". Check the repository name and token repository access." : response.status === 403 ? ". Check that the token has Contents: Read and write permission and has not expired." : ""));
+      if (isVideo) {
+        message("Uploading video directly to GitHub Releases… please keep this tab open.", "muted");
+        latestUrl = await uploadVideoToRelease(file, filename);
+        result.className = "success";
+        result.innerHTML = "";
+        const line = document.createElement("p");
+        line.textContent = "Video uploaded as a GitHub Release asset.";
+        const link = document.createElement("a");
+        link.href = latestUrl;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = latestUrl;
+        result.append(line, link);
+        copyButton.hidden = false;
+        message("Video uploaded successfully. The link will download the video; browser playback may vary.", "success");
+      } else {
+        const path = "cvs/" + filename;
+        message("Uploading CV to GitHub Pages… please keep this tab open.", "muted");
+        const bytes = await file.arrayBuffer();
+        const base64 = arrayBufferToBase64(bytes);
+        const response = await fetch("https://api.github.com/repos/" + owner + "/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/"), {
+          method: "PUT",
+          headers: {
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message: "Publish CV " + filename,
+            content: base64,
+            branch
+          })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const detail = data && data.message ? data.message : ("HTTP " + response.status);
+          throw new Error(detail + (response.status === 404 ? ". Check the repository name and token repository access." : response.status === 403 ? ". Check that the token has Contents: Read and write permission and has not expired." : ""));
+        }
+        latestUrl = "https://" + owner.toLowerCase() + ".github.io/" + repo + "/" + path.split("/").map(encodeURIComponent).join("/");
+        result.className = "success";
+        result.innerHTML = "";
+        const line = document.createElement("p");
+        line.textContent = "CV uploaded to GitHub Pages. It may take a minute or two to publish.";
+        const link = document.createElement("a");
+        link.href = latestUrl;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = latestUrl;
+        result.append(line, link);
+        copyButton.hidden = false;
+        message("CV uploaded successfully. Wait briefly before opening the link.", "success");
       }
-      latestUrl = "https://" + owner.toLowerCase() + ".github.io/" + repo + "/" + path.split("/").map(encodeURIComponent).join("/");
-      result.className = "success";
-      result.innerHTML = "";
-      const line = document.createElement("p");
-      line.textContent = "Upload committed to GitHub. GitHub Pages may take a minute or two to publish the file.";
-      const link = document.createElement("a");
-      link.href = latestUrl;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.textContent = latestUrl;
-      result.append(line, link);
-      copyButton.hidden = false;
-      message(isVideo ? "Video uploaded successfully. Wait briefly for GitHub Pages to publish it, then open the link to play or download it." : "Upload successful. Wait briefly before opening the link.", "success");
     } catch (error) {
       message("Upload failed: " + (error && error.message ? error.message : "Unknown error"), "error");
     } finally {
